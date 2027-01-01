@@ -1,0 +1,33 @@
+name: Verify synthetic alternate reviewer
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          GEMINI_API_KEY: synthetic-forbidden-should-not-appear
+      - name: Built local preview only
+        run: |
+          export NODE_ENV=production DATABASE_URL=sqlite::memory: PORT=43131
+          export JWT_SECRET="$(node -e 'console.log(require("crypto").randomBytes(48).toString("base64url"))')"
+          node --import tsx server/index.ts >/tmp/alternate-campus-review.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:43131/ >/dev/null 2>&1 && break; sleep 1; done
+          node tests/preview-smoke.mjs

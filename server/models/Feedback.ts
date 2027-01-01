@@ -2,12 +2,12 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
 export class Feedback extends Model {
-  public id!: number;
-  public complaint_id!: number;
-  public staff_id!: number;
-  public rating!: number;
-  public comment!: string;
-  public created_at!: Date;
+  declare id: number;
+  declare complaint_id: number;
+  declare staff_id: number;
+  declare rating: number;
+  declare comment: string;
+  declare created_at: Date;
 }
 
 Feedback.init({

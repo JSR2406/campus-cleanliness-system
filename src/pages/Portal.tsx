@@ -20,32 +20,32 @@ export default function Portal() {
   const sections = [
     {
       title: 'Student Portal',
-      description: 'Report cleanliness issues, get AI-powered priority classification, track SLA timers, and rate resolved tasks.',
+      description: 'Save fictional text reports, request local category hints, and track recorded status.',
       icon: User,
       color: 'bg-blue-500',
       lightColor: 'bg-blue-50 dark:bg-blue-900/20',
       textColor: 'text-blue-600 dark:text-blue-400',
-      features: ['AI Issue Analysis', 'SLA Countdown', 'Rate Service', 'Profile & Settings'],
+      features: ['Local category hints', 'Recorded status', 'Rate Service', 'Profile & Settings'],
       path: '/student-dashboard'
     },
     {
       title: 'Staff Portal',
-      description: 'Access assigned tasks with SLA deadlines, update work progress, and upload photographic proof of completion.',
+      description: 'Access assigned fictional tasks and record staff-reported resolution.',
       icon: Briefcase,
       color: 'bg-emerald-500',
       lightColor: 'bg-emerald-50 dark:bg-emerald-900/20',
       textColor: 'text-emerald-600 dark:text-emerald-400',
-      features: ['SLA-tracked Tasks', 'Update Progress', 'Upload Proof', 'Profile & Settings'],
+      features: ['Assigned local tasks', 'Update Progress', 'Record resolution', 'Profile & Settings'],
       path: '/staff-dashboard'
     },
     {
       title: 'Admin Console',
-      description: 'Monitor campus-wide reports, assign staff, view live Campus Map, and read AI health score insights.',
+      description: 'Review local fictional report records, assign staff, and inspect regional counts.',
       icon: Shield,
       color: 'bg-amber-500',
       lightColor: 'bg-amber-50 dark:bg-amber-900/20',
       textColor: 'text-amber-600 dark:text-amber-400',
-      features: ['Live Campus Map', 'AI Health Score', 'Staff Analytics', 'Profile & Settings'],
+      features: ['Live Campus Map', 'Local report counts', 'Staff Analytics', 'Profile & Settings'],
       path: '/admin-dashboard'
     }
   ];
@@ -176,8 +176,8 @@ export default function Portal() {
           
           <div className="grid grid-cols-2 gap-6 w-full md:w-auto">
             {[
-              { icon: Brain, label: 'AI Analysis', color: 'text-primary' },
-              { icon: Timer, label: 'SLA Tracking', color: 'text-blue-500' },
+              { icon: Brain, label: 'Category hints', color: 'text-primary' },
+              { icon: Timer, label: 'Local status', color: 'text-blue-500' },
               { icon: BarChart3, label: 'Analytics', color: 'text-amber-500' },
               { icon: UserCircle, label: 'Profiles', color: 'text-emerald-500' }
             ].map((item) => (

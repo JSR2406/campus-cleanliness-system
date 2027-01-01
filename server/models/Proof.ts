@@ -2,10 +2,10 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
 export class Proof extends Model {
-  public id!: number;
-  public complaint_id!: number;
-  public image_url!: string;
-  public uploaded_at!: Date;
+  declare id: number;
+  declare complaint_id: number;
+  declare image_url: string;
+  declare uploaded_at: Date;
 }
 
 Proof.init({

@@ -10,3 +10,11 @@ coverage/
 .vercel
 database.sqlite
 uploads/
+
+# Local reviewer records and legacy upload remnants
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+uploads/*
+!uploads/.keep

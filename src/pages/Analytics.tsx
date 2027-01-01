@@ -3,47 +3,26 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { ArrowLeft, TrendingUp, CheckCircle, Clock, AlertCircle, MapPin, Sparkles, Activity, Brain, ShieldAlert } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_ANALYTICS } from '../lib/mockData';
-import { generateCampusHealthInsight } from '../lib/aiAnalyzer';
 
 const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#6366f1', '#ef4444'];
 
-const MOCK_ANALYTICS_FALLBACK = {
-  total: 0, completed: 0, avgSLA_hours: 0, avgRating: 0,
-  byStatus: {}, byLocation: {}, byRegion: {}, byCategory: {},
-  regionData: [], categoryData: [], heatmapData: [], totalFeedback: 0
-};
-
 export default function AnalyticsPage() {
-  const [data, setData] = useState<any>(MOCK_ANALYTICS_FALLBACK);
+  const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [health, setHealth] = useState<any>(null);
-  const [healthLoading, setHealthLoading] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
     const fetchAnalytics = async () => {
       setLoading(true);
       try {
-        const token = localStorage.getItem('token');
+        const token = sessionStorage.getItem('token');
         const res = await fetch('/api/complaints/analytics', {
           headers: { 'Authorization': `Bearer ${token}` }
         });
-        if (res.ok) {
-          const json = await res.json();
-          setData(json);
-          // Generate AI health score after data loads
-          setHealthLoading(true);
-          const h = await generateCampusHealthInsight(
-            { total: json.total, completed: json.completed, byCategory: json.byCategory || {}, byRegion: json.byRegion || {} }
-          );
-          setHealth(h);
-          setHealthLoading(false);
-        } else {
-          setData(MOCK_ANALYTICS);
-        }
-      } catch {
-        setData(MOCK_ANALYTICS);
+        if(!res.ok)throw new Error('Unavailable');
+        const json=await res.json();if(json.source!=='local_report_records')throw new Error('Unavailable');
+        setData(json);
+      } catch {setData(null);
       } finally {
         setLoading(false);
       }
@@ -64,6 +43,7 @@ export default function AnalyticsPage() {
     </div>
   );
 
+  if(!data)return <p role="alert" className="p-8">Analytics unavailable. No synthetic values substituted.</p>;
   const statusData = Object.keys(data.byStatus || {}).map(key => ({ name: key, value: data.byStatus[key] }));
   const locationData = Object.keys(data.byLocation || {}).map(key => ({ name: key, count: data.byLocation[key] }));
   const regionData: any[] = data.regionData || [];
@@ -110,7 +90,7 @@ export default function AnalyticsPage() {
                 <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em]">Intelligence Hub</span>
               </div>
               <h1 className="text-4xl font-black text-ink tracking-tight">System Analytics</h1>
-              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Live status performance monitoring</p>
+              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Local administrative record counts</p>
             </div>
           </div>
           <motion.div 
@@ -121,86 +101,20 @@ export default function AnalyticsPage() {
               <TrendingUp className="text-emerald-500" size={20} />
             </div>
             <div className="flex flex-col">
-              <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Avg Response</span>
-              <span className="text-lg font-black text-ink">{data.avgSLA_hours} HRS</span>
+              <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Avg administrative completion time</span>
+              <span className="text-lg font-black text-ink">{data.avgCompletionHours ?? "N/A"} {data.avgCompletionHours===null?"":"HRS"}</span>
             </div>
           </motion.div>
         </motion.header>
 
-        {/* AI Campus Health Score Panel */}
-        <motion.div variants={itemVariants} className="mb-10">
-          <div className={`rounded-[2rem] p-6 md:p-8 border transition-all ${
-            health?.grade === 'A+' || health?.grade === 'A' ? 'bg-emerald-50/50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800' :
-            health?.grade === 'B' ? 'bg-blue-50/50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800' :
-            health?.grade === 'C' ? 'bg-amber-50/50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-800' :
-            'bg-red-50/50 dark:bg-red-900/10 border-red-200 dark:border-red-800'
-          } shadow-xl`}>
-            <div className="flex flex-col md:flex-row md:items-center gap-6">
-              {/* Score Circle */}
-              <div className="relative w-28 h-28 flex-shrink-0 mx-auto md:mx-0">
-                <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                  <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="8" className="text-slate-100 dark:text-slate-800" />
-                  <motion.circle cx="50" cy="50" r="42" fill="none" strokeWidth="8"
-                    stroke={health?.grade?.startsWith('A') ? '#10b981' : health?.grade === 'B' ? '#3b82f6' : health?.grade === 'C' ? '#f59e0b' : '#ef4444'}
-                    strokeLinecap="round"
-                    strokeDasharray={`${2 * Math.PI * 42}`}
-                    initial={{ strokeDashoffset: 2 * Math.PI * 42 }}
-                    animate={{ strokeDashoffset: health ? 2 * Math.PI * 42 * (1 - (health.score / 100)) : 2 * Math.PI * 42 }}
-                    transition={{ duration: 1.5, ease: 'easeOut' }}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  {healthLoading
-                    ? <Brain size={24} className="text-primary animate-pulse" />
-                    : <>
-                        <span className="text-2xl font-black text-ink">{health?.score ?? '--'}</span>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">/ 100</span>
-                      </>
-                  }
-                </div>
-              </div>
-
-              {/* Info */}
-              <div className="flex-1">
-                <div className="flex items-center gap-3 mb-2">
-                  <Brain size={16} className="text-primary" />
-                  <span className="text-[10px] font-black text-primary uppercase tracking-widest">AI Campus Health Score</span>
-                  {health && <span className={`px-2 py-0.5 rounded-lg text-sm font-black ${
-                    health.grade?.startsWith('A') ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600' :
-                    health.grade === 'B' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600' :
-                    health.grade === 'C' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600' :
-                    'bg-red-100 dark:bg-red-900/30 text-red-600'
-                  }`}>Grade {health.grade}</span>}
-                  <span className="ml-auto text-[9px] text-slate-400 font-bold uppercase">Powered by AI Engine</span>
-                </div>
-                {healthLoading
-                  ? <div className="space-y-2">{[80,60,90].map(w => <div key={w} className="h-3 bg-primary/10 rounded-full animate-pulse" style={{width:`${w}%`}} />)}</div>
-                  : health && <>
-                      <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-3">{health.summary}</p>
-                      <div className="flex flex-col sm:flex-row gap-3">
-                        <div className="flex items-center gap-2 px-3 py-2 bg-white/60 dark:bg-slate-800/60 rounded-xl border border-slate-200/50 dark:border-slate-700/50">
-                          <ShieldAlert size={14} className="text-orange-500 flex-shrink-0" />
-                          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">{health.topRisk}</span>
-                        </div>
-                        <div className="flex items-center gap-2 px-3 py-2 bg-white/60 dark:bg-slate-800/60 rounded-xl border border-slate-200/50 dark:border-slate-700/50">
-                          <TrendingUp size={14} className="text-primary flex-shrink-0" />
-                          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">{health.recommendation}</span>
-                        </div>
-                      </div>
-                    </>
-                }
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
+        <div role="note" className="card p-6 mb-10">Counts are local administrative records, not a campus safety/health score. No verified SLA, hazard assessment or risk ranking is available.</div>
         {/* Top Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8 mb-12">
           {[
-            { label: 'Total Reports', value: data.total, color: 'text-ink', trend: '+12%', icon: Activity },
-            { label: 'Resolved', value: data.completed, color: 'text-emerald-600', trend: '88%', icon: CheckCircle },
-            { label: 'Avg Rating', value: data.avgRating || '0.0', color: 'text-amber-500', trend: '/ 5.0', icon: Sparkles },
-            { label: 'Active Staff', value: '12', color: 'text-blue-600', trend: 'ON DUTY', icon: Clock }
+            { label: 'Total Reports', value: data.total, color: 'text-ink', trend: 'Local records', icon: Activity },
+            { label: 'Admin completed', value: data.completed, color: 'text-emerald-600', trend: 'Administrative records', icon: CheckCircle },
+            { label: 'Avg Rating', value: data.avgRating ?? 'N/A', color: 'text-amber-500', trend: '/ 5.0', icon: Sparkles },
+            { label: 'Active Staff', value: 'N/A', color: 'text-blue-600', trend: 'Not measured', icon: Clock }
           ].map((stat, i) => (
             <motion.div 
               key={stat.label}

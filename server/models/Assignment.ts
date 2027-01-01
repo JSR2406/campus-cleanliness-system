@@ -2,14 +2,14 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../config/database.js';
 
 export class Assignment extends Model {
-  public id!: number;
-  public complaint_id!: number;
-  public staff_id!: number;
-  public assigned_by!: number | null;
-  public status!: 'Assigned' | 'In Progress' | 'Completed';
-  public assigned_at!: Date;
-  public started_at!: Date | null;
-  public completed_at!: Date | null;
+  declare id: number;
+  declare complaint_id: number;
+  declare staff_id: number;
+  declare assigned_by: number | null;
+  declare status: 'Assigned' | 'In Progress' | 'Completed';
+  declare assigned_at: Date;
+  declare started_at: Date | null;
+  declare completed_at: Date | null;
 }
 
 Assignment.init({
@@ -21,6 +21,7 @@ Assignment.init({
   complaint_id: {
     type: DataTypes.INTEGER,
     allowNull: false,
+    unique: true,
   },
   staff_id: {
     type: DataTypes.INTEGER,

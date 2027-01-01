@@ -1,157 +1,59 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { Request, Response } from 'express';
+import { Request,Response } from 'express';
 import { User } from '../models/index.js';
-import { AuthRequest } from '../middleware/auth.js';
+import { AuthRequest,issueToken } from '../middleware/auth.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret';
-
-const safeUser = (user: User) => ({
-  id: user.id,
-  name: user.name,
-  email: user.email,
-  role: user.role,
-  avatar_url: user.avatar_url ?? null,
-  bio: user.bio ?? null,
-  phone: user.phone ?? null,
-});
-
-export const register = async (req: Request, res: Response) => {
-  try {
-    const { name, email, password, role } = req.body;
-
-    const existingUser = await User.findOne({ where: { email } });
-    if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const user = await User.create({
-      name,
-      email,
-      password: hashedPassword,
-      role: role || 'student'
-    });
-
-    const token = jwt.sign(
-      { id: user.id, role: user.role, email: user.email },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    res.status(201).json({ token, user: safeUser(user) });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+const profile=(u:User)=>({id:u.id,name:u.name,email:u.email,role:u.role,bio:u.bio??null,phone:null,avatar_url:null});
+const emailValid=(x:unknown):x is string=>typeof x==='string'&&x.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
+const passwordValid=(x:unknown):x is string=>typeof x==='string'&&x.length>=12&&Buffer.byteLength(x)<=72;
+const text=(x:unknown,max:number):x is string=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
+const unavailable=(res:Response)=>res.status(503).json({message:'Account service unavailable'});
+export const register=async(req:Request,res:Response)=>{
+  const b=req.body||{}, {name,email,password}=b;
+  if(Object.keys(b).some(k=>!['name','email','password'].includes(k))||!text(name,100)||!emailValid(email)||!passwordValid(password))return res.status(422).json({message:'Public registration is student-only. Provide bounded name, email and 12–72 byte password.'});
+  try{
+    const address=email.toLowerCase();
+    if(await User.findOne({where:{email:address}}))return res.status(409).json({message:'Account already exists'});
+    const user=await User.create({name:name.trim(),email:address,password:await bcrypt.hash(password,12),role:'student'});
+    res.status(201).json({token:issueToken(user),user:profile(user)});
+  }catch(e:any){if(e?.name==='SequelizeUniqueConstraintError')return res.status(409).json({message:'Account already exists'});unavailable(res);}
 };
-
-export const login = async (req: Request, res: Response) => {
-  try {
-    const { email, password } = req.body;
-
-    const user = await User.findOne({ where: { email } });
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid credentials' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid credentials' });
-    }
-
-    const token = jwt.sign(
-      { id: user.id, role: user.role, email: user.email },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    res.json({ token, user: safeUser(user) });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const login=async(req:Request,res:Response)=>{
+  const {email,password}=req.body||{};
+  if(!emailValid(email)||typeof password!=='string'||!password||Buffer.byteLength(password)>72)return res.status(401).json({message:'Invalid credentials'});
+  // Earlier publicly documented passwords must never authenticate a legacy reviewer account.
+  if(['admin123','staff123','password123'].includes(password))return res.status(401).json({message:'Invalid credentials'});
+  try{
+    const user=await User.findOne({where:{email:email.toLowerCase()}});
+    if(!user||!await bcrypt.compare(password,user.password))return res.status(401).json({message:'Invalid credentials'});
+    res.json({token:issueToken(user),user:profile(user)});
+  }catch{unavailable(res);}
 };
-
-export const googleAuth = async (req: Request, res: Response) => {
-  try {
-    const { name, email } = req.body;
-    if (!email) return res.status(400).json({ message: 'Email is required' });
-
-    let user = await User.findOne({ where: { email } });
-    if (!user) {
-      const placeholder = await bcrypt.hash(Math.random().toString(36), 10);
-      user = await User.create({
-        name: name || email.split('@')[0],
-        email,
-        password: placeholder,
-        role: 'student'
-      });
-    }
-
-    const token = jwt.sign(
-      { id: user.id, role: user.role, email: user.email },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
-
-    res.json({ token, user: safeUser(user) });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const googleAuth=async(_req:Request,res:Response)=>
+  res.status(503).json({message:'Google sign-in unavailable until provider tokens are verified server-side'});
+export const getProfile=async(req:AuthRequest,res:Response)=>{
+  try{
+    const user=await User.findByPk(req.user!.id);
+    if(!user)return res.status(401).json({message:'Invalid credentials'});
+    res.json(profile(user));
+  }catch{unavailable(res);}
 };
-
-// GET /api/auth/profile — fetch own profile
-export const getProfile = async (req: AuthRequest, res: Response) => {
-  try {
-    // Guest user — return mock profile
-    if (req.user!.id === 999) {
-      return res.json({
-        id: 999, name: 'Guest User', email: 'guest@campusclean.edu',
-        role: 'student', avatar_url: null, bio: 'Exploring the Campus Clean platform.', phone: null,
-      });
+export const updateProfile=async(req:AuthRequest,res:Response)=>{
+  const b=req.body||{};
+  if(Object.keys(b).some(k=>!['name','bio','currentPassword','newPassword'].includes(k)))return res.status(422).json({message:'Unsupported profile fields'});
+  const {name,bio,currentPassword,newPassword}=b;
+  if((name!==undefined&&!text(name,100))||(bio!==undefined&&(typeof bio!=='string'||bio.length>300)))return res.status(422).json({message:'Invalid profile fields'});
+  if((newPassword!==undefined||currentPassword!==undefined)&&(!passwordValid(newPassword)||typeof currentPassword!=='string'||Buffer.byteLength(currentPassword)>72))return res.status(422).json({message:'Valid current and new passwords required'});
+  try{
+    const user=await User.findByPk(req.user!.id);
+    if(!user)return res.status(401).json({message:'Invalid credentials'});
+    if(newPassword!==undefined){
+      if(!await bcrypt.compare(currentPassword,user.password))return res.status(401).json({message:'Invalid credentials'});
+      user.password=await bcrypt.hash(newPassword,12);
     }
-    const user = await User.findByPk(req.user!.id, {
-      attributes: ['id', 'name', 'email', 'role', 'avatar_url', 'bio', 'phone']
-    });
-    if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json(safeUser(user));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
-};
-
-// PATCH /api/auth/profile — update own profile
-export const updateProfile = async (req: AuthRequest, res: Response) => {
-  try {
-    // Guest users cannot update profile
-    if (req.user!.id === 999) {
-      return res.status(403).json({ message: 'Guest users cannot edit their profile. Please create an account.' });
-    }
-
-    const user = await User.findByPk(req.user!.id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
-
-    const { name, bio, phone, avatar_url, currentPassword, newPassword } = req.body;
-
-    // Password change flow
-    if (newPassword) {
-      if (!currentPassword) {
-        return res.status(400).json({ message: 'Current password is required to set a new one.' });
-      }
-      const isMatch = await bcrypt.compare(currentPassword, user.password);
-      if (!isMatch) {
-        return res.status(400).json({ message: 'Current password is incorrect.' });
-      }
-      user.password = await bcrypt.hash(newPassword, 10);
-    }
-
-    if (name !== undefined) user.name = name;
-    if (bio !== undefined) user.bio = bio;
-    if (phone !== undefined) user.phone = phone;
-    if (avatar_url !== undefined) user.avatar_url = avatar_url;
-
+    if(name!==undefined)user.name=name.trim();
+    if(bio!==undefined)user.bio=bio.trim();
     await user.save();
-    res.json(safeUser(user));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+    res.json({...profile(user), reauthenticate:newPassword!==undefined});
+  }catch{unavailable(res);}
 };

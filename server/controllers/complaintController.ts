@@ -1,364 +1,134 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
-import { Complaint, User, Assignment, Proof, Feedback } from '../models/index.js';
-import { v2 as cloudinary } from 'cloudinary';
+import { Complaint, User, Assignment, Feedback } from '../models/index.js';
+import { sequelize } from '../config/database.js';
+import { categoryHints, CATEGORIES, REGIONS } from './triage.js';
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
-
-export const createComplaint = async (req: AuthRequest, res: Response) => {
-  try {
-    // Guest users cannot create complaints
-    if (req.user!.id === 999) {
-      return res.status(403).json({ message: 'Guest users cannot submit reports. Please create an account first.' });
-    }
-
-    const {
-      description, location,
-      region = 'General', category = 'Other',
-      is_sos, ai_urgency_score, ai_suggested_action, is_safety_hazard
-    } = req.body;
-    const user_id = req.user!.id;
-    const isSOS = is_sos === 'true' || is_sos === true;
-    const aiScore = parseInt(ai_urgency_score || '0', 10);
-
-    let image_url = '';
-    if (req.file) {
-      if (process.env.CLOUDINARY_API_KEY) {
-        const result = await cloudinary.uploader.upload(req.file.path);
-        image_url = result.secure_url;
-      } else {
-        const categoryImages: Record<string, string> = {
-          'Electrical': 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?q=80&w=800&auto=format&fit=crop',
-          'Structural': 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=800&auto=format&fit=crop',
-          'Plumbing':   'https://images.unsplash.com/photo-1607400201515-c2c41c07d307?q=80&w=800&auto=format&fit=crop',
-          'IT/Network': 'https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=800&auto=format&fit=crop',
-          'Pest Control':'https://images.unsplash.com/photo-1592921870789-04563d55041c?q=80&w=800&auto=format&fit=crop',
-          'Fire Safety':'https://images.unsplash.com/photo-1558618047-3c8c76ca7d13?q=80&w=800&auto=format&fit=crop',
-          'Gardening':  'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?q=80&w=800&auto=format&fit=crop',
-          'Cleaning':   'https://images.unsplash.com/photo-1563453392212-326f5e854473?q=80&w=800&auto=format&fit=crop',
-          'Academic Block': 'https://images.unsplash.com/photo-1562774053-701939374585?q=80&w=800&auto=format&fit=crop',
-        };
-        image_url = categoryImages[category] || categoryImages[region] || `https://picsum.photos/seed/${Date.now()}/800/600`;
-      }
-    }
-
-    // Priority logic: SOS > AI score > location heuristic
-    let priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' = 'LOW';
-    if (isSOS || ['Safety Hazard','Fire Safety'].includes(category)) {
-      priority = 'CRITICAL';
-    } else if (aiScore >= 8 || ['Electrical'].includes(category)) {
-      priority = 'HIGH';
-    } else if (aiScore >= 5 || ['Plumbing','Structural','Pest Control'].includes(category)) {
-      priority = 'MEDIUM';
-    } else {
-      const loc = location.toLowerCase();
-      if (loc.includes('washroom') || loc.includes('toilet')) priority = 'HIGH';
-      else if (loc.includes('hostel') || loc.includes('dorm')) priority = 'MEDIUM';
-    }
-
-    const complaint = await Complaint.create({
-      user_id,
-      description,
-      location,
-      region,
-      category,
-      image_url,
-      status: 'Pending',
-      priority,
-      is_sos: isSOS,
-      ai_urgency_score: aiScore || null,
-      ai_suggested_action: ai_suggested_action || null,
-      is_safety_hazard: is_safety_hazard === 'true' || false,
-    });
-
-    res.status(201).json(complaint);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+const id=(x:unknown)=>((typeof x==='string'||typeof x==='number')&&/^[1-9]\d{0,9}$/.test(String(x)))?Number(x):null;
+const text=(x:unknown,max:number):x is string=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
+const fields=(body:Record<string,unknown>,allowed:string[])=>Object.keys(body).every(k=>allowed.includes(k));
+const noReport=(res:Response)=>res.status(404).json({message:'Report not found'});
+const unavailable=(res:Response)=>res.status(503).json({message:'Reporting service unavailable'});
+const project=(c:any)=>{
+ const obj=typeof c?.toJSON==='function'?c.toJSON():c;
+ const {user_id,...rest}=obj;
+ // Do not expose old generated external thumbnails or unsupported AI scores as record evidence.
+ return {...rest,image_url:null,ai_urgency_score:null,ai_suggested_action:null,is_safety_hazard:null,
+   priority:'UNASSESSED',data_source:'local_reviewer_record',completion_evidence:'staff_reported_not_independently_verified'};
 };
-
-export const getMyComplaints = async (req: AuthRequest, res: Response) => {
-  try {
-    // Return empty array for guest users — no DB lookup needed
-    if (req.user!.id === 999) {
-      return res.json([]);
-    }
-    const complaints = await Complaint.findAll({
-      where: { user_id: req.user!.id },
-      include: [
-        { model: Assignment, include: [{ model: User, as: 'staff', attributes: ['name'] }] }
-      ],
-      order: [['created_at', 'DESC']]
-    });
-    res.json(complaints);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const createComplaint=async(req:AuthRequest,res:Response)=>{
+ const b=req.body||{}, {description,location}=b;
+ if(!fields(b,['description','location','region','category','is_sos'])||!text(description,1000)||!text(location,160)||
+    (b.region!==undefined&&!REGIONS.includes(b.region))||(b.category!==undefined&&!CATEGORIES.includes(b.category))||
+    (b.is_sos!==undefined&&typeof b.is_sos!=='boolean'&&!['true','false'].includes(b.is_sos)))return res.status(422).json({message:'Invalid report fields; no AI scores, photos or external identity fields accepted'});
+ try{
+  const hint=categoryHints(description);
+  const report=await Complaint.create({user_id:req.user!.id,description:description.trim(),location:location.trim(),region:b.region??'General',
+   category:b.category??hint.category,is_sos:b.is_sos===true||b.is_sos==='true',priority:'UNASSESSED',status:'Pending',image_url:null,is_safety_hazard:null,
+   ai_urgency_score:null,ai_suggested_action:null});
+  res.status(201).json(project(report));
+ }catch{unavailable(res);}
 };
-
-export const getAllComplaints = async (req: AuthRequest, res: Response) => {
-  try {
-    const complaints = await Complaint.findAll({
-      include: [
-        { model: User, attributes: ['name', 'email'] },
-        { model: Assignment, include: [{ model: User, as: 'staff', attributes: ['name'] }] }
-      ],
-      order: [['created_at', 'DESC']]
-    });
-    res.json(complaints);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+const assignmentInclude={model:Assignment,include:[{model:User,as:'staff',attributes:['id','name']}]};
+export const getMyComplaints=async(req:AuthRequest,res:Response)=>{
+ try{res.json((await Complaint.findAll({where:{user_id:req.user!.id},include:[assignmentInclude,{model:Feedback,attributes:['rating','comment']}],order:[['created_at','DESC']],limit:200})).map(project));}catch{unavailable(res);}
 };
-
-export const assignStaff = async (req: AuthRequest, res: Response) => {
-  try {
-    const { complaint_id, staff_id } = req.body;
-
-    const complaint = await Complaint.findByPk(complaint_id);
-    if (!complaint) return res.status(404).json({ message: 'Complaint not found' });
-
-    // Remove existing assignment if present (re-assign flow)
-    await Assignment.destroy({ where: { complaint_id } });
-
-    await Assignment.create({ complaint_id, staff_id });
-    await complaint.update({ status: 'Assigned' });
-
-    res.json({ message: 'Staff assigned successfully' });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const getAllComplaints=async(req:AuthRequest,res:Response)=>{
+ try{res.json((await Complaint.findAll({include:[assignmentInclude],order:[['created_at','DESC']],limit:200})).map(project));}catch{unavailable(res);}
 };
-
-export const getStaffTasks = async (req: AuthRequest, res: Response) => {
-  try {
-    const assignments = await Assignment.findAll({
-      where: { staff_id: req.user!.id },
-      include: [{ 
-        model: Complaint,
-        include: [{ model: User, attributes: ['name', 'email'] }]
-      }]
-    });
-    // Return complaint objects with assignment id, filtering out fully Completed/Closed tasks
-    const tasks = assignments
-      .filter((a: any) => a.Complaint && !['Completed', 'Closed'].includes(a.Complaint.status))
-      .map((a: any) => ({
-        ...a.Complaint.dataValues,
-        assignmentId: a.id,
-      }));
-    res.json(tasks);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const assignStaff=async(req:AuthRequest,res:Response)=>{
+ const b=req.body||{},cid=id(b.complaint_id),sid=id(b.staff_id);
+ if(!fields(b,['complaint_id','staff_id'])||cid===null||sid===null)return res.status(422).json({message:'Valid report and staff ID required'});
+ try{
+  const outcome=await sequelize.transaction(async transaction=>{
+   if(!await User.findOne({where:{id:sid,role:'staff'},transaction}))return 422;
+   const report=await Complaint.findByPk(cid,{transaction});if(!report)return 404;
+   if(report.status!=='Pending'||await Assignment.findOne({where:{complaint_id:cid},transaction}))return 409;
+   const [changed]=await Complaint.update({status:'Assigned'},{where:{id:cid,status:'Pending'},transaction});
+   if(changed!==1)return 409;
+   await Assignment.create({complaint_id:cid,staff_id:sid,assigned_by:req.user!.id,status:'Assigned'},{transaction});
+   return 200;
+  });
+  if(outcome!==200)return res.status(outcome).json({message:'Assignment unavailable: only pending unassigned reports can be assigned to a staff account'});
+  res.json({message:'Assignment recorded locally'});
+ }catch{unavailable(res);}
 };
-
-export const updateStatus = async (req: AuthRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-
-    const complaint = await Complaint.findByPk(id);
-    if (!complaint) return res.status(404).json({ message: 'Complaint not found' });
-
-    const updateData: any = { status };
-    if (status === 'Completed') {
-      updateData.completed_at = new Date();
-    }
-
-    await complaint.update(updateData);
-    res.json(complaint);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const getStaffTasks=async(req:AuthRequest,res:Response)=>{
+ try{
+  const assignments=await Assignment.findAll({where:{staff_id:req.user!.id},include:[{model:Complaint}],limit:200,order:[['assigned_at','DESC']]});
+  res.json(assignments.filter((a:any)=>a.Complaint&&!['Completed','Closed'].includes(a.Complaint.status)).map((a:any)=>({...project(a.Complaint),assignmentId:a.id})));
+ }catch{unavailable(res);}
 };
-
-export const uploadProof = async (req: AuthRequest, res: Response) => {
-  try {
-    const { complaint_id } = req.body;
-
-    let image_url = '';
-    if (req.file) {
-      if (process.env.CLOUDINARY_API_KEY) {
-        const result = await cloudinary.uploader.upload(req.file.path);
-        image_url = result.secure_url;
-      } else {
-        image_url = `https://picsum.photos/seed/proof-${Date.now()}/800/600`;
-      }
-    }
-
-    await Proof.create({ complaint_id, image_url });
-    const complaint = await Complaint.findByPk(complaint_id);
-    if (complaint) {
-      await complaint.update({ status: 'Resolved' });
-    }
-
-    res.json({ message: 'Proof uploaded and status updated to Resolved' });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const updateStatus=async(req:AuthRequest,res:Response)=>{
+ const cid=id(req.params.id),b=req.body||{},next=b.status;
+ if(cid===null||!fields(b,['status'])||!['In Progress','Resolved','Completed'].includes(next))return res.status(422).json({message:'Invalid status'});
+ try{
+  const outcome=await sequelize.transaction(async transaction=>{
+   const report=await Complaint.findByPk(cid,{transaction});if(!report)return {status:404};
+   const assignment=await Assignment.findOne({where:{complaint_id:cid},transaction});
+   if(!assignment||(req.user!.role==='staff'&&assignment.staff_id!==req.user!.id))return {status:404};
+   const allowed=req.user!.role==='staff'?
+    ((report.status==='Assigned'&&assignment.status==='Assigned'&&next==='In Progress')||
+     (report.status==='In Progress'&&assignment.status==='In Progress'&&next==='Resolved')):
+    (report.status==='Resolved'&&assignment.status==='Completed'&&next==='Completed');
+   if(!allowed)return {status:409};
+   const now=new Date();
+   const [updated]=await Complaint.update({status:next,...(next==='Completed'?{completed_at:now}:{})},{where:{id:cid,status:report.status},transaction});
+   if(updated!==1)return {status:409};
+   if(next==='In Progress')await assignment.update({status:'In Progress',started_at:now},{transaction});
+   if(next==='Resolved')await assignment.update({status:'Completed',completed_at:now},{transaction});
+   return {status:200,report:await Complaint.findByPk(cid,{transaction})};
+  });
+  if(outcome.status!==200)return res.status(outcome.status).json({message:outcome.status===404?'Report not found':'Status transition not allowed'});
+  res.json(project(outcome.report));
+ }catch{unavailable(res);}
 };
-
-export const submitFeedback = async (req: AuthRequest, res: Response) => {
-  try {
-    const { complaint_id, rating, comment } = req.body;
-    const user_id = req.user!.id;
-
-    const complaint: any = await Complaint.findOne({
-      where: { id: complaint_id, user_id, status: ['Completed', 'Closed'] },
-      include: [{ model: Assignment }]
-    });
-
-    if (!complaint) {
-      return res.status(404).json({ message: 'Complaint not found or not eligible for feedback' });
-    }
-
-    if (!complaint.Assignment) {
-      return res.status(400).json({ message: 'No staff member was assigned to this complaint' });
-    }
-
-    const feedback = await Feedback.create({
-      complaint_id,
-      staff_id: complaint.Assignment.staff_id,
-      rating,
-      comment
-    });
-
-    // Mark as Closed after feedback
-    await complaint.update({ status: 'Closed' });
-
-    res.status(201).json(feedback);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const uploadProof=async(req:AuthRequest,res:Response)=>{
+ const cid=id(req.body?.complaint_id);if(cid===null)return res.status(422).json({message:'Report ID required'});
+ try{if(!await Assignment.findOne({where:{complaint_id:cid,staff_id:req.user!.id}}))return noReport(res);
+ res.status(503).json({message:'Private photo proof storage unavailable; status unchanged'});}catch{unavailable(res);}
 };
-
-export const getStaffFeedback = async (req: AuthRequest, res: Response) => {
-  try {
-    const { staff_id } = req.params;
-    const feedback = await Feedback.findAll({
-      where: { staff_id },
-      include: [{ model: Complaint, attributes: ['description', 'location'] }],
-      order: [['created_at', 'DESC']]
-    });
-    res.json(feedback);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const submitFeedback=async(req:AuthRequest,res:Response)=>{
+ const b=req.body||{},cid=id(b.complaint_id),rating=b.rating,comment=b.comment??'';
+ if(!fields(b,['complaint_id','rating','comment'])||cid===null||!Number.isInteger(rating)||rating<1||rating>5||typeof comment!=='string'||comment.length>500)return res.status(422).json({message:'Valid rating 1–5 and bounded comment required'});
+ try{
+  const result=await sequelize.transaction(async transaction=>{
+   const report=await Complaint.findOne({where:{id:cid,user_id:req.user!.id,status:'Completed'},transaction});
+   if(!report)return 404;
+   const assignment=await Assignment.findOne({where:{complaint_id:cid},transaction});
+   if(!assignment||await Feedback.findOne({where:{complaint_id:cid},transaction}))return 409;
+   await Feedback.create({complaint_id:cid,staff_id:assignment.staff_id,rating,comment:comment.trim()},{transaction});
+   await report.update({status:'Closed'},{transaction});
+   return 201;
+  });
+  res.status(result).json({message:result===201?'Feedback saved locally; record closed':'Report not eligible for feedback'});
+ }catch(e:any){if(e?.name==='SequelizeUniqueConstraintError')return res.status(409).json({message:'Feedback already submitted'});unavailable(res);}
 };
-
-export const getAnalytics = async (req: AuthRequest, res: Response) => {
-  try {
-    const complaints = await Complaint.findAll();
-    const feedbacks = await Feedback.findAll({
-      include: [{ model: User, as: 'staff', attributes: ['name', 'id'] }]
-    });
-    const staffList = await User.findAll({ where: { role: 'staff' }, attributes: ['id', 'name'] });
-    
-    const byRegion: any = {};
-    const byCategory: any = {};
-    const byStatus: any = {};
-    const byLocation: any = {};
-    let totalSLA = 0;
-    let completedCount = 0;
-
-    complaints.forEach((c: any) => {
-      // Group by region
-      byRegion[c.region || 'General'] = (byRegion[c.region || 'General'] || 0) + 1;
-      // Group by category
-      byCategory[c.category || 'Other'] = (byCategory[c.category || 'Other'] || 0) + 1;
-      // Group by status
-      byStatus[c.status] = (byStatus[c.status] || 0) + 1;
-      // Group by location (legacy)
-      byLocation[c.location] = (byLocation[c.location] || 0) + 1;
-      
-      if (c.completed_at && c.created_at) {
-        const sla = new Date(c.completed_at).getTime() - new Date(c.created_at).getTime();
-        totalSLA += sla;
-        completedCount++;
-      }
-    });
-
-    const avgSLA = completedCount > 0 ? (totalSLA / completedCount / (1000 * 60 * 60)).toFixed(2) : 0;
-    
-    const totalRating = feedbacks.reduce((acc: number, f: any) => acc + f.rating, 0);
-    const avgRating = feedbacks.length > 0 ? (totalRating / feedbacks.length).toFixed(1) : 0;
-
-    const heatmapData = Object.keys(byLocation).map(loc => ({
-      location: loc,
-      count: byLocation[loc]
-    }));
-
-    const regionData = Object.keys(byRegion).map(r => ({
-      name: r,
-      value: byRegion[r]
-    }));
-
-    const categoryData = Object.keys(byCategory).map(cat => ({
-      name: cat,
-      value: byCategory[cat]
-    }));
-
-    // Staff Leaderboard
-    const staffStatsMap: any = {};
-    staffList.forEach((s: any) => {
-      staffStatsMap[s.id] = { id: s.id, name: s.name, resolved: 0, totalRating: 0, feedbackCount: 0 };
-    });
-
-    feedbacks.forEach((f: any) => {
-      if (staffStatsMap[f.staff_id]) {
-        staffStatsMap[f.staff_id].totalRating += f.rating;
-        staffStatsMap[f.staff_id].feedbackCount++;
-      }
-    });
-
-    // Count resolved by staff
-    const assignments = await Assignment.findAll({ include: [{ model: Complaint }] });
-    assignments.forEach((a: any) => {
-      if (a.Complaint && ['Completed', 'Closed'].includes(a.Complaint.status)) {
-        if (staffStatsMap[a.staff_id]) {
-          staffStatsMap[a.staff_id].resolved++;
-        }
-      }
-    });
-
-    const staffLeaderboard = Object.values(staffStatsMap).map((s: any) => ({
-      ...s,
-      avgRating: s.feedbackCount > 0 ? (s.totalRating / s.feedbackCount).toFixed(1) : "0.0"
-    })).sort((a: any, b: any) => b.resolved - a.resolved).slice(0, 5);
-
-    res.json({
-      total: complaints.length,
-      completed: completedCount,
-      byLocation,
-      byStatus,
-      byRegion,
-      byCategory,
-      regionData,
-      categoryData,
-      avgSLA_hours: avgSLA,
-      avgRating,
-      totalFeedback: feedbacks.length,
-      heatmapData,
-      staffLeaderboard
-    });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
-  }
+export const getStaffFeedback=async(req:AuthRequest,res:Response)=>{
+ const sid=id(req.params.staff_id);if(sid===null)return res.status(422).json({message:'Invalid staff ID'});
+ try{res.json(await Feedback.findAll({where:{staff_id:sid},attributes:['id','rating','comment','created_at'],limit:200,order:[['created_at','DESC']]}));}catch{unavailable(res);}
 };
-
-export const getStaffList = async (req: AuthRequest, res: Response) => {
-  try {
-    const { Op } = await import('sequelize');
-    const staff = await User.findAll({
-      where: { role: { [Op.in]: ['staff', 'teacher'] } },
-      attributes: ['id', 'name', 'email', 'role']
-    });
-    res.json(staff);
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+export const getAnalytics=async(_req:AuthRequest,res:Response)=>{
+ try{
+  const rows=await Complaint.findAll({attributes:['location','region','category','status','created_at','completed_at']});
+  const feedback=await Feedback.findAll({attributes:['rating']});
+  const byRegion:Record<string,number>=Object.create(null),byCategory:Record<string,number>=Object.create(null),byStatus:Record<string,number>=Object.create(null),byLocation:Record<string,number>=Object.create(null);
+  let closed=0,timed=0,totalHours=0;
+  for(const row of rows){
+   for(const [map,key] of [[byRegion,row.region||'General'],[byCategory,row.category||'Other'],[byStatus,row.status],[byLocation,row.location]] as const)map[key]=(map[key]||0)+1;
+   if(['Completed','Closed'].includes(row.status)){
+    closed++;
+    const duration=row.completed_at?(+new Date(row.completed_at)-+new Date(row.created_at))/3600000:NaN;
+    if(Number.isFinite(duration)&&duration>=0){timed++;totalHours+=duration;}
+   }
   }
+  const data=(group:Record<string,number>)=>Object.entries(group).map(([name,value])=>({name,value}));
+  res.json({source:'local_report_records',total:rows.length,completed:closed,byRegion,byCategory,byStatus,byLocation,
+    regionData:data(byRegion),categoryData:data(byCategory),heatmapData:Object.entries(byLocation).map(([location,count])=>({location,count})),
+    avgSLA_hours:null,avgCompletionHours:timed?Number((totalHours/timed).toFixed(2)):null,completion_evidence:'administrative_status_not_independent_verification',
+    avgRating:feedback.length?Number((feedback.reduce((n,f)=>n+f.rating,0)/feedback.length).toFixed(1)):null,totalFeedback:feedback.length,staffLeaderboard:[]});
+ }catch{unavailable(res);}
+};
+export const getStaffList=async(_req:AuthRequest,res:Response)=>{
+ try{res.json(await User.findAll({where:{role:'staff'},attributes:['id','name','role'],limit:200,order:[['id','ASC']]}));}catch{unavailable(res);}
 };

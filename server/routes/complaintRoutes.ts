@@ -16,10 +16,10 @@ import {
 import { verifyToken, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
-const upload = multer({ dest: 'uploads/' });
+const upload = multer({ limits: { files: 0, fields: 5, fieldSize: 4096, parts: 6 } }).none();
 
 // Student routes
-router.post('/create', verifyToken, authorize(['student']), upload.single('image'), createComplaint);
+router.post('/create', verifyToken, authorize(['student']), upload, createComplaint);
 router.get('/my', verifyToken, authorize(['student']), getMyComplaints);
 
 // Admin routes
@@ -29,9 +29,9 @@ router.get('/analytics', verifyToken, authorize(['admin']), getAnalytics);
 router.get('/staff-list', verifyToken, authorize(['admin']), getStaffList);
 
 // Staff routes
-router.get('/staff-tasks', verifyToken, authorize(['staff', 'teacher']), getStaffTasks);
-router.post('/upload-proof', verifyToken, authorize(['staff', 'teacher']), upload.single('image'), uploadProof);
-router.patch('/status/:id', verifyToken, authorize(['staff', 'teacher', 'admin']), updateStatus);
+router.get('/staff-tasks', verifyToken, authorize(['staff']), getStaffTasks);
+router.post('/upload-proof', verifyToken, authorize(['staff']), upload, uploadProof);
+router.patch('/status/:id', verifyToken, authorize(['staff', 'admin']), updateStatus);
 
 // Feedback routes
 router.post('/feedback', verifyToken, authorize(['student']), submitFeedback);
