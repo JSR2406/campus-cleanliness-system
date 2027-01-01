@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MapPin, X } from 'lucide-react';
+import campusMap from '../assets/campus-map.png';
 
 // Self-contained type — no external dependency
 interface Complaint {
@@ -31,7 +32,7 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
   // Aggregate complaints by region
   const regionStats = REGIONS.map((region) => {
     const regionComplaints = complaints.filter(c => c.region === region.id);
-    const openComplaints = regionComplaints.filter(c => c.status !== 'Completed');
+    const openComplaints = regionComplaints.filter(c => !['Completed','Closed'].includes(c.status));
     
     // Top category
     const catCounts: Record<string, number> = {};
@@ -42,17 +43,17 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
 
     // Color logic based on total complaints
     const count = openComplaints.length;
-    let colorClass = 'bg-emerald-500';
-    let pulseClass = 'shadow-emerald-500/50';
+    let colorClass = 'bg-slate-400';
+    let pulseClass = 'shadow-slate-500/50';
     if (count >= 6) {
-      colorClass = 'bg-red-500';
-      pulseClass = 'shadow-red-500/50';
+      colorClass = 'bg-blue-700';
+      pulseClass = 'shadow-blue-700/50';
     } else if (count >= 3) {
-      colorClass = 'bg-orange-500';
-      pulseClass = 'shadow-orange-500/50';
+      colorClass = 'bg-blue-500';
+      pulseClass = 'shadow-blue-500/50';
     } else if (count >= 1) {
-      colorClass = 'bg-yellow-400';
-      pulseClass = 'shadow-yellow-400/50';
+      colorClass = 'bg-blue-300';
+      pulseClass = 'shadow-blue-300/50';
     }
 
     return {
@@ -69,7 +70,7 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
     <div className="relative w-full aspect-[16/9] md:aspect-[21/9] rounded-2xl overflow-hidden shadow-2xl mb-8 group bg-slate-900">
       {/* Background Image */}
       <img
-        src="/src/assets/campus-map.png"
+        src={campusMap}
         alt="Campus Map Schematic"
         className="absolute inset-0 w-full h-full object-cover opacity-80"
       />
@@ -80,7 +81,7 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
           <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
         </div>
-        <span className="text-white text-xs font-black uppercase tracking-widest">Campus Live Map</span>
+        <span className="text-white text-xs font-black uppercase tracking-widest">Illustrative regional counts (General not mapped; not safety)</span>
       </div>
 
       {/* Clear Filter Button */}
@@ -151,7 +152,7 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
                 <div className="grid grid-cols-2 gap-2 mb-2">
                   <div className="bg-slate-50 dark:bg-slate-900/50 p-2 rounded-lg">
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Open</p>
-                    <p className={`text-sm font-black ${stat.openCount > 0 ? 'text-red-500' : 'text-emerald-500'}`}>{stat.openCount}</p>
+                    <p className={`text-sm font-black ${stat.openCount > 0 ? 'text-blue-600' : 'text-slate-500'}`}>{stat.openCount}</p>
                   </div>
                   <div className="bg-slate-50 dark:bg-slate-900/50 p-2 rounded-lg">
                     <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Total</p>
@@ -159,7 +160,7 @@ export default function CampusMap({ complaints, onRegionClick, selectedRegion }:
                   </div>
                 </div>
                 <div className="bg-primary/5 dark:bg-primary/10 p-2 rounded-lg text-center">
-                  <p className="text-[9px] text-primary/70 font-bold uppercase tracking-widest">Top Issue</p>
+                  <p className="text-[9px] text-primary/70 font-bold uppercase tracking-widest">Most listed category</p>
                   <p className="text-[10px] font-black text-primary">{stat.topCategory}</p>
                 </div>
               </div>

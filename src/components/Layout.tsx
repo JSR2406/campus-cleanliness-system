@@ -20,22 +20,20 @@ export default function Layout({ children }: LayoutProps) {
 
   // Each item only shows for users whose role matches `roles`
   const allNavItems = [
-    { path: '/portal',           icon: Home,          label: 'Portal',     roles: ['student', 'staff', 'teacher', 'admin'] },
+    { path: '/portal',           icon: Home,          label: 'Portal',     roles: ['student', 'staff', 'admin'] },
     { path: '/student-dashboard',icon: LayoutDashboard,label: 'Dashboard',  roles: ['student'] },
     { path: '/report',           icon: PlusCircle,    label: 'Report',     roles: ['student'] },
-    { path: '/staff-dashboard',  icon: ClipboardList, label: 'My Tasks',   roles: ['staff', 'teacher'] },
+    { path: '/staff-dashboard',  icon: ClipboardList, label: 'My Tasks',   roles: ['staff'] },
     { path: '/admin-dashboard',  icon: LayoutDashboard,label: 'Dashboard',  roles: ['admin'] },
     { path: '/analytics',        icon: BarChart3,     label: 'Analytics',  roles: ['admin'] },
-    { path: '/profile',          icon: UserCircle,    label: 'Profile',    roles: ['student', 'staff', 'teacher', 'admin'] },
+    { path: '/profile',          icon: UserCircle,    label: 'Profile',    roles: ['student', 'staff', 'admin'] },
   ];
 
   const navItems = allNavItems.filter(item =>
     user?.role && item.roles.includes(user.role)
   );
 
-  const avatarDisplay =
-    user?.avatar_url ||
-    `https://api.dicebear.com/8.x/initials/svg?seed=${encodeURIComponent(user?.name || 'U')}&backgroundColor=10b981&fontFamily=Helvetica&fontSize=42&fontWeight=700&textColor=ffffff`;
+
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col lg:flex-row transition-colors duration-300">
@@ -97,7 +95,7 @@ export default function Layout({ children }: LayoutProps) {
             className="w-full flex items-center gap-4 mb-3 px-4 py-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-all text-left group"
           >
             <div className="w-10 h-10 rounded-xl overflow-hidden flex-shrink-0 ring-2 ring-primary/20 group-hover:ring-primary/40 transition-all">
-              <img src={avatarDisplay} alt="avatar" className="w-full h-full object-cover bg-primary/10" />
+              <span className="grid place-items-center w-full h-full bg-primary/10">{user?.name?.[0]||"U"}</span>
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-ink truncate">{user?.name}</p>
@@ -135,7 +133,7 @@ export default function Layout({ children }: LayoutProps) {
             onClick={() => navigate('/profile')}
             className="w-9 h-9 rounded-xl overflow-hidden ring-2 ring-primary/20"
           >
-            <img src={avatarDisplay} alt="profile" className="w-full h-full object-cover bg-primary/10" />
+            <span className="grid place-items-center w-full h-full bg-primary/10">{user?.name?.[0]||"U"}</span>
           </button>
         </div>
       </header>

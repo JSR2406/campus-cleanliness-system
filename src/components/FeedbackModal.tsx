@@ -19,7 +19,7 @@ export default function FeedbackModal({ complaintId, onClose, onSuccess }: Feedb
     setLoading(true);
     
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       const response = await fetch('/api/complaints/feedback', {
         method: 'POST',
         headers: {
@@ -38,7 +38,6 @@ export default function FeedbackModal({ complaintId, onClose, onSuccess }: Feedb
         alert(data.message || 'Failed to submit feedback');
       }
     } catch (error) {
-      console.error('Error submitting feedback:', error);
       alert('Something went wrong');
     } finally {
       setLoading(false);
@@ -115,7 +114,8 @@ export default function FeedbackModal({ complaintId, onClose, onSuccess }: Feedb
           <div className="relative group">
             <MessageSquare className="absolute left-4 top-4 text-gray-300 group-focus-within:text-primary transition-colors" size={18} />
             <textarea
-              value={comment}
+              maxLength={500}
+                    value={comment}
               onChange={(e) => setComment(e.target.value)}
               className="input-field pl-12 h-28 resize-none pt-4 font-bold text-sm leading-relaxed"
               placeholder="Tell us more about the service..."

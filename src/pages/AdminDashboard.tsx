@@ -2,7 +2,6 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { CheckCircle, Clock, AlertCircle, UserPlus, Loader2, MapPin, TrendingUp, Search, Shield, Download, Settings, Plus, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_COMPLAINTS, MOCK_STAFF } from '../lib/mockData';
 import CampusMap from '../components/CampusMap';
 import SLATimer from '../components/SLATimer';
 
@@ -12,15 +11,12 @@ export default function AdminDashboard() {
   const [complaints, setComplaints] = useState<any[]>([]);
   const [staffList, setStaffList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unavailable,setUnavailable]=useState(false);
   const [selectedStaff, setSelectedStaff] = useState<any>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [filterRegion, setFilterRegion] = useState('All');
   const [filterCategory, setFilterCategory] = useState('All');
-  const [showAddStaff, setShowAddStaff] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [addingStaff, setAddingStaff] = useState(false);
-  const [newStaffName, setNewStaffName] = useState('');
-  const [newStaffEmail, setNewStaffEmail] = useState('');
   const { logout } = useAuth();
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
@@ -35,28 +31,18 @@ export default function AdminDashboard() {
 
   const fetchData = async () => {
     try {
-      setLoading(true);
-      const token = localStorage.getItem('token');
+      setLoading(true);setUnavailable(false);
+      const token = sessionStorage.getItem('token');
       const [complaintsRes, staffRes] = await Promise.all([
         fetch('/api/complaints/all', { headers: { 'Authorization': `Bearer ${token}` } }),
         fetch('/api/complaints/staff-list', { headers: { 'Authorization': `Bearer ${token}` } })
       ]);
 
-      if (complaintsRes.ok) {
-        setComplaints(await complaintsRes.json());
-      } else {
-        setComplaints(MOCK_COMPLAINTS);
-      }
-
-      if (staffRes.ok) {
-        setStaffList(await staffRes.json());
-      } else {
-        setStaffList(MOCK_STAFF);
-      }
-    } catch (error) {
-      console.error('Error fetching admin data:', error);
-      setComplaints(MOCK_COMPLAINTS);
-      setStaffList(MOCK_STAFF);
+      if(!complaintsRes.ok||!staffRes.ok)throw new Error('Unavailable');
+      const reports=await complaintsRes.json(),staff=await staffRes.json();
+      if(!Array.isArray(reports)||!Array.isArray(staff))throw new Error('Unavailable');
+      setComplaints(reports);setStaffList(staff);
+    } catch {setComplaints([]);setStaffList([]);setUnavailable(true);
     } finally {
       setLoading(false);
     }
@@ -67,7 +53,7 @@ export default function AdminDashboard() {
     if (!staffId) return showToast('Please select a staff member first', 'error');
 
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       const response = await fetch('/api/complaints/assign', {
         method: 'POST',
         headers: {
@@ -91,7 +77,7 @@ export default function AdminDashboard() {
 
   const handleVerify = async (complaintId: number) => {
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       const response = await fetch(`/api/complaints/status/${complaintId}`, {
         method: 'PATCH',
         headers: {
@@ -102,64 +88,19 @@ export default function AdminDashboard() {
       });
       if (response.ok) {
         fetchData();
-        showToast('Complaint verified and marked as Completed ✓');
+        showToast('Administrative completion recorded (not independently verified)');
       } else {
-        showToast('Verification failed', 'error');
+        showToast('Completion not recorded', 'error');
       }
     } catch (error) {
-      showToast('Network error — could not verify', 'error');
+      showToast('Network error — completion not recorded', 'error');
     }
   };
 
-  const handleQuickAction = (action: string) => {
-    if (action === 'Add New Staff') {
-      setShowAddStaff(true);
-    } else if (action === 'Export Reports') {
-      const csv = ['ID,Description,Location,Region,Category,Status,Reporter'].concat(
-        complaints.map(c => `${c.id},"${c.description}","${c.location}","${c.region}","${c.category}",${c.status},"${c.User?.name}"`)
-      ).join('\n');
-      const blob = new Blob([csv], { type: 'text/csv' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'campus-complaints.csv'; a.click();
-      URL.revokeObjectURL(url);
-      showToast('Reports exported as CSV ✓');
-    } else {
-      showToast(`${action} — coming soon!`, 'error');
-    }
-  };
+  const handleQuickAction=(_action:string)=>showToast('Account provisioning and exports unavailable in this reviewer UI.','error');
 
-  const handleAddStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStaffName || !newStaffEmail) return;
-    setAddingStaff(true);
-    try {
-      const response = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newStaffName,
-          email: newStaffEmail,
-          password: 'staff123',   // default password, staff should change on first login
-          role: 'staff'
-        })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Failed to create staff');
-      setShowAddStaff(false);
-      setNewStaffName('');
-      setNewStaffEmail('');
-      fetchData();
-      showToast(`Staff member "${newStaffName}" added ✓ (default password: staff123)`);
-    } catch (err: any) {
-      showToast(err.message || 'Could not add staff', 'error');
-    } finally {
-      setAddingStaff(false);
-    }
-  };
-
-  const getStaffPerformance = (staffName: string) => {
-    const staffComplaints = complaints.filter(c => c.Assignment?.staff?.name === staffName);
+  const getStaffPerformance = (staffId: number) => {
+    const staffComplaints = complaints.filter(c => c.Assignment?.staff?.id === staffId);
     const assigned = staffComplaints.length;
     const completed = staffComplaints.filter(c => c.status === 'Completed' || c.status === 'Closed').length;
     const efficiency = assigned > 0 ? Math.round((completed / assigned) * 100) : 0;
@@ -187,6 +128,7 @@ export default function AdminDashboard() {
     show: { opacity: 1, x: 0 }
   };
 
+  if(unavailable)return <p role="alert" className="p-8">Admin records unavailable; no sample or zero values substituted.</p>;
   return (
     <div className="pb-24 lg:pb-12 selection:bg-primary/20 grid-bg min-h-screen transition-colors duration-300">
       {/* Toast Notifications */}
@@ -254,7 +196,7 @@ export default function AdminDashboard() {
           {[
             { label: 'Pending Reports', value: complaints.filter(c => c.status === 'Pending').length, icon: Clock, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/20' },
             { label: 'In Progress', value: complaints.filter(c => ['Assigned', 'In Progress'].includes(c.status)).length, icon: AlertCircle, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-            { label: 'Resolved', value: complaints.filter(c => ['Completed', 'Closed'].includes(c.status)).length, icon: CheckCircle, color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
+            { label: 'Admin completed', value: complaints.filter(c => ['Completed', 'Closed'].includes(c.status)).length, icon: CheckCircle, color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
           ].map((stat, idx) => (
             <motion.div
               key={stat.label}
@@ -388,9 +330,9 @@ export default function AdminDashboard() {
                                     <div>
                                       <div className="flex items-center gap-2 mb-0.5">
                                         <p className="font-bold text-ink text-sm group-hover:text-primary transition-colors">{c.description}</p>
-                                        {c.is_sos && <span className="px-1.5 py-0.5 bg-red-600 text-white text-[8px] font-black uppercase rounded-md">SOS</span>}
+                                        {c.is_sos && <span className="px-1.5 py-0.5 bg-red-600 text-white text-[8px] font-black uppercase rounded-md">Review requested</span>}
                                       </div>
-                                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">By <span className="text-primary">{c.User?.name}</span></p>
+                                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Reporter identity withheld</p>
                                       {c.ai_suggested_action && (
                                         <p className="text-[9px] text-indigo-500 font-medium mt-0.5 max-w-xs truncate">🤖 {c.ai_suggested_action}</p>
                                       )}
@@ -430,7 +372,7 @@ export default function AdminDashboard() {
                                     </div>
                                     <SLATimer
                                       createdAt={c.created_at}
-                                      suggestedSLA={c.priority === 'CRITICAL' ? '2 hours' : c.priority === 'HIGH' ? '12 hours' : c.priority === 'MEDIUM' ? '24 hours' : '48 hours'}
+                                      suggestedSLA=""
                                       status={c.status}
                                       resolvedAt={c.completed_at || c.Assignment?.completed_at}
                                       compact
@@ -467,7 +409,7 @@ export default function AdminDashboard() {
                                         onClick={() => handleVerify(c.id)}
                                         className="bg-emerald-500 text-white px-4 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-emerald-600 transition-colors shadow-sm"
                                       >
-                                        Verify & Complete
+                                        Record admin completion
                                       </button>
                                     </div>
                                   ) : (
@@ -530,7 +472,7 @@ export default function AdminDashboard() {
 
                         <div className="pt-6 border-t border-slate-50 dark:border-slate-800 flex items-center justify-between transition-colors">
                           <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                            By <span className="text-primary">{c.User?.name}</span>
+                            Reporter identity withheld
                           </div>
                           
                           {c.status === 'Pending' ? (
@@ -559,7 +501,7 @@ export default function AdminDashboard() {
                                 onClick={() => handleVerify(c.id)}
                                 className="bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-emerald-600 transition-colors"
                               >
-                                Verify
+                                Record completion
                               </button>
                             </div>
                           ) : (
@@ -608,18 +550,18 @@ export default function AdminDashboard() {
               </div>
             </motion.div>
 
-            {/* Staff Performance */}
+            {/* Administratively completed listed records */}
             <motion.div 
               variants={itemVariants}
               className="card p-8"
             >
               <div className="flex items-center justify-between mb-6">
-                <h3 className="text-lg font-display font-bold text-ink">Staff Performance</h3>
+                <h3 className="text-lg font-display font-bold text-ink">Administratively completed listed records</h3>
                 <TrendingUp size={18} className="text-emerald-500" />
               </div>
               <div className="space-y-6">
                 {staffList.slice(0, 4).map((staff) => {
-                  const perf = getStaffPerformance(staff.name);
+                  const perf = getStaffPerformance(staff.id);
                   return (
                     <div key={staff.id} className="space-y-2">
                       <div className="flex justify-between items-center">
@@ -632,7 +574,7 @@ export default function AdminDashboard() {
                             <p className="text-[8px] text-slate-400 font-bold uppercase tracking-widest">{perf.completed}/{perf.assigned} Tasks</p>
                           </div>
                         </div>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{perf.efficiency}% Efficiency</span>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{perf.efficiency}% recorded completion</span>
                       </div>
                       <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                         <motion.div 
@@ -653,75 +595,7 @@ export default function AdminDashboard() {
         </div>
       </main>
 
-      {/* Add Staff Modal — Real API */}
-      <AnimatePresence>
-        {showAddStaff && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowAddStaff(false)}
-              className="absolute inset-0 bg-ink/60 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative w-full max-w-md bg-card-bg rounded-[2.5rem] p-10 shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden"
-            >
-              <button
-                onClick={() => setShowAddStaff(false)}
-                className="absolute top-6 right-6 w-10 h-10 rounded-full bg-slate-50 dark:bg-slate-900 flex items-center justify-center text-slate-400 hover:text-ink transition-colors"
-              >
-                <X size={18} />
-              </button>
 
-              <div className="mb-8">
-                <div className="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center text-primary mb-6">
-                  <UserPlus size={32} />
-                </div>
-                <h2 className="text-3xl font-display font-bold text-ink tracking-tight mb-2">Add New Staff</h2>
-                <p className="text-slate-400 font-medium text-sm">Onboard a new member to the maintenance team. Default password: <code className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded text-xs">staff123</code></p>
-              </div>
-
-              <form className="space-y-5" onSubmit={handleAddStaff} autoComplete="off">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newStaffName}
-                    onChange={(e) => setNewStaffName(e.target.value)}
-                    placeholder="e.g. Louis Litt"
-                    autoComplete="off"
-                    className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border-none rounded-2xl text-sm font-medium focus:ring-2 focus:ring-primary/20 outline-none transition-all text-ink"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Email Address</label>
-                  <input
-                    type="email"
-                    required
-                    value={newStaffEmail}
-                    onChange={(e) => setNewStaffEmail(e.target.value)}
-                    placeholder="louis@campus.com"
-                    autoComplete="off"
-                    className="w-full px-6 py-4 bg-slate-50 dark:bg-slate-900 border-none rounded-2xl text-sm font-medium focus:ring-2 focus:ring-primary/20 outline-none transition-all text-ink"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={addingStaff}
-                  className="w-full py-5 bg-primary text-white font-bold rounded-2xl shadow-xl shadow-primary/20 hover:bg-primary-dark transition-all transform hover:-translate-y-1 flex items-center justify-center gap-3 disabled:opacity-60"
-                >
-                  {addingStaff ? <><Loader2 size={20} className="animate-spin" /> Creating...</> : 'Create Staff Account'}
-                </button>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { LogOut, Camera, CheckCircle, Loader2, MapPin, ClipboardList, Sparkles, ArrowRight, AlertCircle, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MOCK_COMPLAINTS } from '../lib/mockData';
 import SLATimer from '../components/SLATimer';
 
 export default function StaffDashboard() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState<number | null>(null);
+  const [unavailable,setUnavailable]=useState(false);
   const { logout } = useAuth();
 
   useEffect(() => {
@@ -17,30 +16,24 @@ export default function StaffDashboard() {
 
   const fetchTasks = async () => {
     try {
-      setLoading(true);
-      const token = localStorage.getItem('token');
+      setLoading(true);setUnavailable(false);
+      const token = sessionStorage.getItem('token');
       const response = await fetch('/api/complaints/staff-tasks', {
         headers: {
           'Authorization': `Bearer ${token}`
         }
       });
-      if (response.ok) {
-        const data = await response.json();
-        setTasks(data);
-      } else {
-        setTasks(MOCK_COMPLAINTS);
-      }
-    } catch (error) {
-      console.error('Error fetching tasks:', error);
-      setTasks(MOCK_COMPLAINTS);
-    } finally {
+      if(!response.ok)throw new Error("Unavailable");
+      const data=await response.json();if(!Array.isArray(data))throw new Error("Unavailable");
+      setTasks(data);
+    } catch { setTasks([]);setUnavailable(true); } finally {
       setLoading(false);
     }
   };
 
   const handleStatusUpdate = async (id: number, status: string) => {
     try {
-      const token = localStorage.getItem('token');
+      const token = sessionStorage.getItem('token');
       const response = await fetch(`/api/complaints/status/${id}`, {
         method: 'PATCH',
         headers: {
@@ -49,38 +42,8 @@ export default function StaffDashboard() {
         },
         body: JSON.stringify({ status })
       });
-      if (response.ok) {
-        fetchTasks();
-      }
-    } catch (error) {
-      console.error('Error updating status:', error);
-    }
-  };
-
-  const handleProofUpload = async (complaintId: number, file: File) => {
-    try {
-      setUploading(complaintId);
-      const token = localStorage.getItem('token');
-      const formData = new FormData();
-      formData.append('complaint_id', complaintId.toString());
-      formData.append('image', file);
-
-      const response = await fetch('/api/complaints/upload-proof', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
-      });
-
-      if (response.ok) {
-        fetchTasks();
-      }
-    } catch (error) {
-      console.error('Error uploading proof:', error);
-    } finally {
-      setUploading(null);
-    }
+      if(response.ok)fetchTasks();else alert("Status not changed.");
+    } catch{alert("Status not changed.");}
   };
 
   const containerVariants = {
@@ -96,6 +59,7 @@ export default function StaffDashboard() {
     show: { opacity: 1, scale: 1 }
   };
 
+  if(unavailable)return <p role="alert" className="p-8">Records unavailable; no sample or zero values substituted.</p>;
   return (
     <div className="pb-24 lg:pb-12 selection:bg-primary/20 grid-bg min-h-screen transition-colors duration-300">
       <main className="px-6 py-12 max-w-7xl mx-auto space-y-12">
@@ -137,7 +101,7 @@ export default function StaffDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
           {[
             { label: 'Active Tasks', value: tasks.length, icon: Loader2, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-            { label: 'High Priority', value: tasks.filter(t => t.priority === 'HIGH').length, icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20' },
+            { label: 'Unassessed', value: tasks.filter(t => t.priority === 'UNASSESSED').length, icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20' },
             { label: 'In Progress', value: tasks.filter(t => t.status === 'In Progress').length, icon: Clock, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/20' },
             { label: 'Completed Today', value: 0, icon: CheckCircle, color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
           ].map((stat, idx) => (
@@ -226,7 +190,7 @@ export default function StaffDashboard() {
                       <h3 className="text-xl font-bold text-ink group-hover:text-primary transition-colors leading-tight mb-4">{task.description}</h3>
                       <SLATimer
                         createdAt={task.created_at}
-                        suggestedSLA={task.priority === 'CRITICAL' ? '2 hours' : task.priority === 'HIGH' ? '12 hours' : task.priority === 'MEDIUM' ? '24 hours' : '48 hours'}
+                        suggestedSLA=""
                         status={task.status}
                         resolvedAt={task.completed_at || task.Assignment?.completed_at}
                       />
@@ -245,29 +209,20 @@ export default function StaffDashboard() {
                         )}
                         
                         {task.status === 'In Progress' && (
-                          <label className="btn-primary px-6 py-2.5 text-[10px] flex items-center gap-2 cursor-pointer">
-                            {uploading === task.id ? <Loader2 className="animate-spin" size={14} /> : <Camera size={14} />}
-                            <span>Complete & Upload</span>
-                            <input 
-                              type="file" 
-                              className="hidden" 
-                              onChange={(e) => e.target.files?.[0] && handleProofUpload(task.id, e.target.files[0])}
-                              disabled={uploading === task.id}
-                            />
-                          </label>
+                          <button onClick={()=>handleStatusUpdate(task.id,'Resolved')} className="btn-primary px-6 py-2.5 text-xs">Record staff-reported resolution (no verified proof)</button>
                         )}
 
                         {task.status === 'Resolved' && (
                           <div className="flex items-center gap-2 text-purple-600 font-bold text-[10px] bg-purple-50 dark:bg-purple-900/20 px-4 py-2 rounded-xl border border-purple-100 dark:border-purple-800 uppercase tracking-widest transition-colors">
                             <Sparkles size={16} />
-                            Pending Verification
+                            Awaiting admin record review
                           </div>
                         )}
 
                         {['Completed', 'Closed'].includes(task.status) && (
                           <div className="flex items-center gap-2 text-emerald-600 font-bold text-[10px] bg-emerald-50 dark:bg-emerald-900/20 px-4 py-2 rounded-xl border border-emerald-100 dark:border-emerald-800 uppercase tracking-widest transition-colors">
                             <CheckCircle size={16} />
-                            Verified & Closed
+                            Administratively completed
                           </div>
                         )}
                       </div>

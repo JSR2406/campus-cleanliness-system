@@ -1,164 +1,35 @@
-# Campus Cleanliness Reporting & Monitoring System
+# Campus Cleanliness System — alternate facility reviewer
 
-A comprehensive, full-stack, role-based web application designed to streamline the reporting, assignment, and resolution of cleanliness and infrastructure issues across a university campus. The system enforces full accountability through a structured **Pending → Assigned → In Progress → Resolved → Completed** lifecycle and features advanced AI integrations for smart routing.
+This repository is separate from `Smart-Campus-Cleanliness-Reporting-and-Monitoring-System-`. It preserves regional/course facility category selection, local keyword category hints, a regional map, profile edit/password change, and the distinct Pending → Assigned → In Progress → Resolved → Completed → Closed lifecycle. It is a synthetic, local reviewer prototype, not a live campus service.
 
-**Live Demo:** [campus-clean-system-demo.vercel.app](https://campus-clean-system-demo.vercel.app)
+## Verified boundary
 
----
+- Public registration grants only student role. Signed short-lived tokens use current account/role and credential version, so password change invalidates old tokens. Google sign-in is disabled until provider token verification exists. No guest bypass, default passwords, external avatar or phone collection.
+- Students create bounded fictional text records and may read only their own. Admin assigns one staff member to a pending report. Assigned staff only starts/reports resolution. Admin may record administrative completion; only the owner may leave one rating, which closes the record. No reassignment of completed or active reports is supported.
+- Category hints are deterministic word matches, not AI diagnosis, urgency, safety or confidence. Ambiguous hints return Other with candidate categories. User explicitly selects category; the server rejects externally supplied urgency, priority or safety fields. Priority is UNASSESSED, no safety confidence, no SLA target, no emergency response. The manual-review flag is not emergency dispatch. For a real emergency use appropriate local emergency/campus safety channels, not this demo.
+- No image uploads, mock proof, public upload storage or provider calls. Staff-reported resolution and administrative completion do not prove a real fix. Regional counts are local report counts only; zero is not evidence of safe conditions. Health grade, safety assessment, fake SLA and fabricated fallback metrics are unavailable.
 
-## 🌟 Application Overview & Functioning
+## Local run
 
-The system is built to digitize and automate facility management. It allows students or staff members to quickly report issues (e.g., broken equipment, cleanliness problems, safety hazards). These reports are intelligently analyzed by an integrated AI engine to determine priority, category, and SLAs. 
-
-Administrators get a bird's-eye view of campus health and can assign issues to appropriate maintenance staff. Staff members receive these assignments on a dedicated dashboard, perform the necessary fixes, and upload proof of resolution. Finally, the administration verifies the fix and closes the loop.
-
-### Complete Data Lifecycle
-1. **Report Submission:** Student/Guest submits a report with description, location, and optional photo. AI analyzes it in real-time.
-2. **Pending:** The issue is logged in the system. High priority/SOS issues are highlighted.
-3. **Assigned:** Admin reviews the issue and assigns it to an available staff member.
-4. **In Progress:** Staff member clicks "Start Mission" on their dashboard when they begin work.
-5. **Resolved:** Staff member completes the task, uploading proof of work (photo).
-6. **Completed:** Admin verifies the proof and officially closes the task. Student is notified and can leave a rating.
-
----
-
-## ✨ Key Features
-
-### 🎓 Student / User Portal
-- **Smart Issue Reporting:** Submit issues with AI auto-detecting the category, priority, and generating a 1-10 urgency score based on the description.
-- **SOS Emergency Reporting:** A dedicated toggle for critical issues (e.g., electrical fires, structural collapse) that immediately escalates the ticket.
-- **Evidence Upload:** Upload photo evidence directly from the device. The system auto-assigns location thumbnails if no photo is provided.
-- **Real-Time Tracking:** Track the exact status of the complaint (Pending → Assigned → In Progress → Resolved → Completed).
-- **Service Rating:** Rate the quality of the fix once the issue is completed.
-
-### 🧹 Staff Dashboard
-- **Active Task Feed:** View only actively assigned tasks; completed tasks are hidden to keep the workspace clean.
-- **Mission Control:** One-click **Start Mission** to transition a task to "In Progress".
-- **Proof of Work Upload:** **Complete & Upload Proof** feature allows staff to snap a photo of the completed job to move it to "Resolved".
-- **Visual Priorities:** Clear color-coded priority indicators (High / Medium / Low / Critical) auto-assigned by AI to guide daily schedules.
-
-### 🛡️ Admin Dashboard & Analytics
-- **Master Control Panel:** Full complaint data table with dynamic filtering by **Region**, **Category**, and real-time location search.
-- **Smart Assignment:** Assign and re-assign tasks to staff members directly from the table.
-- **Verification Workflow:** **Verify & Complete** functionality requires an admin to review staff proof before officially closing a ticket.
-- **Advanced Analytics:** Region and category breakdowns, SLA monitoring, and resolution metrics.
-- **AI Campus Health Insight:** Generates an automated letter grade (A+ to F) and summary of overall campus health, identifying top risk areas and providing actionable recommendations.
-
-### 🤖 AI Engine Integration (OpenRouter / Gemini)
-- **10 Infrastructure Categories:** Cleaning, Electrical, Structural, Plumbing, IT/Network, Safety Hazard, Pest Control, Gardening, Fire Safety, Other.
-- **Intelligent Assessment:** Automatically suggests SLAs (e.g., 2 hours for critical, 72 hours for low) and actionable steps for the staff.
-- **Resilient Fallback:** If the external AI API is unavailable, the system gracefully falls back to a robust, instant **local heuristic analyzer** ensuring 100% uptime.
-
-### 🔐 Authentication & Security
-- **Secure Credentials:** Email/password login and registration with Bcrypt-hashed passwords.
-- **Google OAuth 2.0:** Exchange a Google profile for a secure backend JWT.
-- **Guest Access:** Instant, frictionless student access without credentials.
-- **RBAC:** Role-Based Access Control enforcing strict separation between Admin, Staff, and Student routes, verified by JWT middleware.
-
----
-
-## 🏗️ Architecture & Tech Stack
-
-```text
-┌─────────────────────┐        ┌─────────────────────┐
-│   React + Vite      │──API──▶│  Express + Sequelize │
-│   Port 3000         │◀──────│  Port 3001           │
-│   (Vite proxies     │        │  SQLite database     │
-│    /api to 3001)    │        │  JWT auth            │
-└─────────────────────┘        └─────────────────────┘
-```
-
-**Frontend (Port 3000):**
-- React 19 · Vite
-- Tailwind CSS v4 · Motion (Framer Animations)
-- Recharts (Analytics) · Lucide React (Icons)
-- React Router DOM v7
-
-**Backend (Port 3001):**
-- Node.js · Express
-- Sequelize ORM · SQLite (Zero-config Relational DB)
-- JWT (JSON Web Tokens) · Bcryptjs
-- Multer (File handling)
-
-**External / Integrations:**
-- OpenRouter API (Google Gemini Flash 1.5 for AI)
-- Cloudinary (Image Cloud Storage)
-- Google OAuth
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- **Node.js** v18 or higher
-- **npm**
-
-### Installation
+Node 24 tested, install locked dependencies with `npm ci`. Generate a unique local random JWT secret using:
 
 ```bash
-# 1. Clone the repository and install dependencies
-npm install
-
-# 2. Copy the environment variables template
-cp .env.example .env
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-### Configuration (`.env`)
-Edit the `.env` file to include your secrets:
-- `JWT_SECRET` (Required) - Secret for signing user sessions.
-- `VITE_OPENROUTER_API_KEY` (Optional) - For AI analysis (falls back to local logic if empty).
-- `VITE_GOOGLE_CLIENT_ID` (Optional) - Enables Google Sign-In.
-- `CLOUDINARY_*` (Optional) - For real image uploads.
+Copy .env.example to .env, replace placeholder key with the generated secret, and use a **new** local alternate-reviewer.sqlite database. Earlier self-registration and email-only OAuth vulnerabilities mean old account/status records are not trusted. Never connect real student data.
 
-### Running Locally (Two Terminals)
+To create fictional reviewer roles only in an empty disposable database:
 
 ```bash
-# Terminal 1 — Start the Express API Server (runs on Port 3001)
+DATABASE_URL=sqlite:./alternate-reviewer.sqlite REVIEWER_PASSWORD='<chosen fictional password, 12–72 bytes>' npm run seed
 npm run dev:server
-
-# Terminal 2 — Start the Vite Frontend (runs on Port 3000)
+# Separate terminal:
 npm run dev:client
 ```
 
-Open **http://localhost:3000** in your browser.
+Access localhost:3000; seed creates alternate-student@example.org, alternate-staff@example.org and alternate-admin@example.org with your chosen password. No report/evidence generated. Repeat seed refuses nonempty records. Use localhost:3001 for API. The local same-origin production bundle can be exercised using `npm run build`, then `NODE_ENV=production npm start`. The Vercel/SQLite deployment remains unverified; no external complaint delivery.
 
-### Test Accounts (Included in Seed Data)
+## Verification and remaining blockers
 
-| Role    | Email                  | Password    |
-|---------|------------------------|-------------|
-| Admin   | admin@campus.com       | admin123    |
-| Staff   | staff@campus.com       | staff123    |
-| Student | student@test.com       | password123 |
-| Guest   | *(click Guest button)* | —           |
-
----
-
-## 📂 Project Structure
-
-```text
-campus-cleanliness-system/
-├── server/                   # Express Backend
-│   ├── config/               # Sequelize + SQLite configuration
-│   ├── controllers/          # API Handlers (Auth, Complaints)
-│   ├── middleware/           # JWT & RBAC Verification
-│   ├── models/               # Sequelize DB Models
-│   ├── routes/               # Express Route Definitions
-│   └── index.ts              # Server Entry Point (Port 3001)
-├── src/                      # React Frontend
-│   ├── components/           # UI Components (Navbar, Modals, Forms)
-│   ├── context/              # React Context (Auth, Theme)
-│   ├── lib/                  # AI Analyzer & Utilities
-│   ├── pages/                # Route Views (Dashboards, Login, Form)
-│   ├── App.tsx               # App Router & Protected Routes
-│   └── main.tsx              # Root Render & Providers
-├── .env.example              # Environment Variable Template
-├── vercel.json               # Production Deployment Config
-├── vite.config.ts            # Vite Setup & API Proxy Rules
-└── package.json              # Project Dependencies & Scripts
-```
-
----
-
-## 📜 License
-
-This project is licensed under the MIT License.
+Run `npm test`, `npm run lint`, `npm run build`. Tests use in-memory SQLite and localhost with fictional accounts; no external AI/provider, contacts, photos or actual reports. The app accepts no real safety decisions. Before production: verified campus identity, privacy and rate/revocation review, authorization and private media validation/storage, independent evidence verification, approved SLA policy, migration/backup/retention, deployment and load/recovery tests.
